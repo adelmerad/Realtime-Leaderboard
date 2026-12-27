@@ -14,14 +14,16 @@ export function eventStream(
   handlers: {
     start: (send: Send) => Promise<void>
     onEvent: (event: RealtimeEvent, send: Send, close: () => void) => void | Promise<void>
+    /** Events may have been missed while the database connection was down: send fresh data */
+    onResync: (send: Send, close: () => void) => Promise<void>
   },
 ): Response {
   const encoder = new TextEncoder()
   let cleanup = () => {}
+  let closed = false
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
-      let closed = false
       const send: Send = (event, data) => {
         if (!closed) controller.enqueue(encoder.encode(sseFrame(event, data)))
       }
@@ -39,9 +41,14 @@ export function eventStream(
       // Tell EventSource to retry after 3s if the connection drops
       controller.enqueue(encoder.encode("retry: 3000\n\n"))
 
-      const unsubscribe = await subscribe((event) => {
-        Promise.resolve(handlers.onEvent(event, send, close)).catch(() => close())
-      })
+      const unsubscribe = await subscribe(
+        (event) => {
+          Promise.resolve(handlers.onEvent(event, send, close)).catch(() => close())
+        },
+        () => {
+          handlers.onResync(send, close).catch(() => close())
+        },
+      )
       const heartbeat = setInterval(() => {
         if (!closed) controller.enqueue(encoder.encode(": ping\n\n"))
       }, HEARTBEAT_MS)
@@ -50,6 +57,12 @@ export function eventStream(
         unsubscribe()
       }
 
+      // The client may have left while we were subscribing
+      if (closed || request.signal.aborted) {
+        cleanup()
+        close()
+        return
+      }
       request.signal.addEventListener("abort", close)
       try {
         await handlers.start(send)
@@ -58,6 +71,7 @@ export function eventStream(
       }
     },
     cancel() {
+      closed = true
       cleanup()
     },
   })

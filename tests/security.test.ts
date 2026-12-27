@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { bearerToken, generateApiKey, hashApiKey, verifyApiKey } from "@/lib/api-keys"
 import { createSessionToken, verifySessionToken, SESSION_TTL_SECONDS } from "@/lib/admin-session"
-import { RateLimiter } from "@/lib/rate-limit"
+import { RateLimiter, takeLoginAttempt } from "@/lib/rate-limit"
 
 describe("API keys", () => {
   it("generates unique keys whose hash verifies", () => {
@@ -46,6 +46,18 @@ describe("admin session", () => {
     expect(await verifySessionToken(token, secret, now + (SESSION_TTL_SECONDS + 1) * 1000)).toBe(false)
     expect(await verifySessionToken(undefined, secret, now)).toBe(false)
     expect(await verifySessionToken("garbage", secret, now)).toBe(false)
+  })
+})
+
+describe("admin login attempts", () => {
+  it("blocks an address after 5 attempts, without blocking the others", () => {
+    const t = Date.now()
+    for (let i = 0; i < 5; i++) expect(takeLoginAttempt("1.1.1.1", t).allowed).toBe(true)
+    const blocked = takeLoginAttempt("1.1.1.1", t)
+    expect(blocked.allowed).toBe(false)
+    if (!blocked.allowed) expect(blocked.retryAfter).toBe(60)
+    expect(takeLoginAttempt("2.2.2.2", t).allowed).toBe(true)
+    expect(takeLoginAttempt("1.1.1.1", t + 61_000).allowed).toBe(true)
   })
 })
 

@@ -20,6 +20,19 @@ describe("submitScoreSchema", () => {
   })
 })
 
+describe("score value", () => {
+  it("rejects empty or non-numeric values instead of reading them as 0 or 1", () => {
+    for (const value of [undefined, null, "", "  ", [], true, {}, "12abc"]) {
+      expect(submitScoreSchema.safeParse({ player: "Sarah", value }).success).toBe(false)
+    }
+  })
+
+  it("still accepts 0 and negative scores", () => {
+    expect(submitScoreSchema.parse({ player: "Sarah", value: 0 }).value).toBe(0)
+    expect(submitScoreSchema.parse({ player: "Sarah", value: "-3.5" }).value).toBe(-3.5)
+  })
+})
+
 describe("createGameSchema", () => {
   it("defaults the unit to points", () => {
     expect(createGameSchema.parse({ name: "Tetris", sortOrder: "HIGHER_IS_BETTER", unit: "" }).unit).toBe("points")

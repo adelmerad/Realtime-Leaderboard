@@ -26,6 +26,12 @@ async function bestScores(game: GameRef, period: Period): Promise<BestScore[]> {
   `
 }
 
+/** Rank and best score of one player, even when they are outside the displayed top. */
+export async function getPlayerStanding(game: GameRef, playerId: string) {
+  const ranked = rankScores(await bestScores(game, "all"), game.sortOrder)
+  return ranked.find((e) => e.playerId === playerId) ?? null
+}
+
 export async function getLeaderboard(game: GameRef, period: Period, limit = LEADERBOARD_LIMIT): Promise<Leaderboard> {
   const ranked = rankScores(await bestScores(game, period), game.sortOrder)
   return {

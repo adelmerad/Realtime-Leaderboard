@@ -1,6 +1,6 @@
 "use server"
 
-import { cookies } from "next/headers"
+import { cookies, headers } from "next/headers"
 import { redirect } from "next/navigation"
 import { revalidatePath } from "next/cache"
 import { Prisma } from "@prisma/client"
@@ -12,22 +12,30 @@ import {
   checkAdminPassword,
   createSessionToken,
   sessionSecret,
-  verifySessionToken,
 } from "@/lib/admin-session"
 import { parseForm, type ActionState } from "@/lib/action-state"
+import { takeLoginAttempt } from "@/lib/rate-limit"
 import { publish } from "@/lib/realtime"
+import { requireAdmin } from "@/lib/require-admin"
 import { recordScore } from "@/lib/scores"
 import { adminScoreSchema, createGameSchema, loginSchema, slugify } from "@/lib/validation"
 
-// Server actions are public endpoints: every admin action re-checks the session itself
-async function requireAdmin() {
-  const ok = await verifySessionToken(cookies().get(SESSION_COOKIE)?.value, sessionSecret())
-  if (!ok) redirect("/admin/login")
+// Server actions are public endpoints: every admin action re-checks the session with requireAdmin()
+
+/** Client address as reported by the hosting proxy (Cloudflare in front of Render). */
+function clientIp(): string {
+  const h = headers()
+  return h.get("cf-connecting-ip") ?? h.get("x-forwarded-for")?.split(",")[0].trim() ?? "unknown"
 }
 
 export async function login(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const parsed = parseForm(loginSchema, formData)
   if (!parsed.success) return parsed.state
+
+  const attempt = takeLoginAttempt(clientIp())
+  if (!attempt.allowed) {
+    return { ok: false, errors: { password: `Too many attempts, try again in ${attempt.retryAfter} seconds` } }
+  }
   if (!checkAdminPassword(parsed.data.password)) return { ok: false, errors: { password: "Wrong password" } }
 
   cookies().set(SESSION_COOKIE, await createSessionToken(sessionSecret()), {

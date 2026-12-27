@@ -11,11 +11,18 @@ export const playerNameSchema = z
   .max(32, "Player name must have at most 32 characters")
   .regex(/^[\p{L}\p{N} _.\-]+$/u, "Use letters, numbers, spaces, dots, dashes or underscores")
 
-export const scoreValueSchema = z.coerce
-  .number({ invalid_type_error: "Score must be a number" })
-  .finite("Score must be a finite number")
-  .min(-1_000_000_000, "Score is too low")
-  .max(1_000_000_000, "Score is too high")
+// Accepts numbers and numeric strings (forms). Plain z.coerce would turn null, "" and [] into 0.
+export const scoreValueSchema = z.preprocess(
+  (v) => {
+    const value = emptyToUndefined(v)
+    return typeof value === "string" ? Number(value) : value
+  },
+  z
+    .number({ required_error: "Score is required", invalid_type_error: "Score must be a number" })
+    .finite("Score must be a finite number")
+    .min(-1_000_000_000, "Score is too low")
+    .max(1_000_000_000, "Score is too high"),
+)
 
 /** Body accepted by POST /api/games/:slug/scores */
 export const submitScoreSchema = z.object({

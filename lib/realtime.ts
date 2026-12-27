@@ -42,7 +42,7 @@ function scheduleReconnect(attempt: number) {
 function connectListener(): Promise<Client> {
   if (hub.listener) return hub.listener
   hub.listener = (async () => {
-    const client = new Client({ connectionString: listenUrl() })
+    const client = new Client({ connectionString: listenUrl(), keepAlive: true })
     client.on("notification", (msg) => {
       if (msg.channel !== CHANNEL || !msg.payload) return
       try {
@@ -61,6 +61,9 @@ function connectListener(): Promise<Client> {
     client.on("end", lost)
     await client.connect()
     await client.query(`LISTEN ${CHANNEL}`)
+    // PostgreSQL does not replay notifications: viewers who were already subscribed
+    // reload their data to catch up on what happened while the connection was down
+    hub.emitter.emit("resync")
     return client
   })().catch((err) => {
     hub.listener = null
@@ -69,12 +72,17 @@ function connectListener(): Promise<Client> {
   return hub.listener
 }
 
-/** Subscribe to every realtime event. Returns an unsubscribe function. */
-export async function subscribe(onEvent: (event: RealtimeEvent) => void): Promise<() => void> {
+/**
+ * Subscribe to every realtime event. `onResync` runs after a lost connection is restored.
+ * Returns an unsubscribe function.
+ */
+export async function subscribe(onEvent: (event: RealtimeEvent) => void, onResync: () => void): Promise<() => void> {
   await connectListener()
   hub.emitter.on("event", onEvent)
+  hub.emitter.on("resync", onResync)
   return () => {
     hub.emitter.off("event", onEvent)
+    hub.emitter.off("resync", onResync)
   }
 }
 

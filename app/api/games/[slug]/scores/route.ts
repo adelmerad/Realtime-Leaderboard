@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { bearerToken, verifyApiKey } from "@/lib/api-keys"
-import { getLeaderboard } from "@/lib/leaderboard"
+import { getPlayerStanding } from "@/lib/leaderboard"
 import { scoreLimiter } from "@/lib/rate-limit"
 import { recordScore } from "@/lib/scores"
 import { submitScoreSchema } from "@/lib/validation"
@@ -52,8 +52,7 @@ export async function POST(request: Request, { params }: { params: { slug: strin
   }
 
   const score = await recordScore(game, parsed.data.player, parsed.data.value, "API")
-  const board = await getLeaderboard(game, "all")
-  const entry = board.entries.find((e) => e.playerId === score.player.id)
+  const entry = await getPlayerStanding(game, score.player.id)
 
   return NextResponse.json(
     {

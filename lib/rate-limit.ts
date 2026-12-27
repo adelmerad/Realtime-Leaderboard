@@ -33,9 +33,31 @@ export class RateLimiter {
       if (tokens >= this.capacity) this.buckets.delete(key)
     }
   }
+
+  /** How many buckets are kept in memory. */
+  get size() {
+    return this.buckets.size
+  }
 }
 
 // 30 submissions per minute per game key, with bursts of up to 30
-const globalForLimiter = globalThis as unknown as { scoreLimiter?: RateLimiter }
+const globalForLimiter = globalThis as unknown as {
+  scoreLimiter?: RateLimiter
+  loginLimiters?: { perIp: RateLimiter; global: RateLimiter }
+}
 export const scoreLimiter = globalForLimiter.scoreLimiter ?? new RateLimiter(30, 0.5)
 globalForLimiter.scoreLimiter = scoreLimiter
+
+// Admin login: 5 attempts per address, then 1 per minute. The global limit slows down
+// attempts spread over many addresses.
+const loginLimiters = globalForLimiter.loginLimiters ?? {
+  perIp: new RateLimiter(5, 1 / 60),
+  global: new RateLimiter(60, 0.5),
+}
+globalForLimiter.loginLimiters = loginLimiters
+
+export function takeLoginAttempt(ip: string, now: number = Date.now()) {
+  if (loginLimiters.perIp.size > 1000) loginLimiters.perIp.prune(now)
+  const own = loginLimiters.perIp.take(ip, now)
+  return own.allowed ? loginLimiters.global.take("login", now) : own
+}

@@ -30,10 +30,22 @@ export async function GET(request: Request, { params }: { params: { slug: string
       send("score", event)
       // Coalesce bursts of scores into a single ranking refresh
       if (timer) clearTimeout(timer)
-      timer = setTimeout(async () => {
+      timer = setTimeout(() => {
         timer = null
-        send("leaderboard", await getLeaderboard(game, period))
+        // On failure, close: the browser reconnects and gets a fresh snapshot
+        getLeaderboard(game, period)
+          .then((board) => send("leaderboard", board))
+          .catch(close)
       }, DEBOUNCE_MS)
+    },
+    async onResync(send, close) {
+      // The game may have been deleted during the interruption
+      if (!(await findGameBySlug(game.slug))) {
+        send("game-deleted", { slug: game.slug })
+        close()
+        return
+      }
+      send("leaderboard", await getLeaderboard(game, period))
     },
   })
 }

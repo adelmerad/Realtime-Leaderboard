@@ -5,6 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge"
 import { db } from "@/lib/db"
 import { listGames } from "@/lib/leaderboard"
+import { requireAdmin } from "@/lib/require-admin"
 import { logout } from "@/app/actions/admin"
 import { AdminScoreForm, CreateGameForm, DeleteGameButton, RotateKeyForm } from "./forms"
 
@@ -12,6 +13,7 @@ export const dynamic = "force-dynamic"
 export const metadata = { title: "Admin · Realtime Leaderboard" }
 
 export default async function AdminPage() {
+  await requireAdmin()
   const [games, keys] = await Promise.all([
     listGames(),
     db.game.findMany({ select: { id: true, apiKeyPrefix: true } }),
